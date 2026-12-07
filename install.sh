@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 
 echo "== نصب ربات امین زارع =="
 
+command -v curl >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq curl)
 if ! command -v docker >/dev/null 2>&1; then
   echo "-> نصب Docker..."
   curl -fsSL https://get.docker.com | sh
@@ -18,7 +19,15 @@ if [ -f .env ]; then
   echo "-> فایل .env از قبل هست؛ همان استفاده می‌شود. (برای تنظیم دوباره: rm .env و اجرای دوباره)"
 else
   echo
-  read -r -s -p "توکن ربات از BotFather (موقع تایپ نمایش داده نمی‌شود): " BOT_TOKEN; echo
+  while true; do
+    read -r -p "توکن ربات را از BotFather پیست یا تایپ کن و Enter بزن: " BOT_TOKEN
+    BOT_TOKEN="$(echo "$BOT_TOKEN" | tr -d '[:space:]')"
+    if curl -fs "https://api.telegram.org/bot${BOT_TOKEN}/getMe" | grep -q '"ok":true'; then
+      echo "✅ توکن درست است."
+      break
+    fi
+    echo "❌ این توکن درست نیست. دوباره امتحان کن."
+  done
   ADMIN_ID=5957156857
   CHANNEL_ID=@AminZare_Ai
   GITHUB_REPO=amiiinzare94-star/aminzare-bot
