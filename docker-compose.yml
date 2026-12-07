@@ -1,0 +1,9 @@
+services:
+  bot:
+    build: .
+    container_name: aminzare-bot
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+      - ./knowledge.yaml:/app/knowledge.yaml

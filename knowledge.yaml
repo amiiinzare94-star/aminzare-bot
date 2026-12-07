@@ -1,0 +1,85 @@
+# ==========================================================
+#  Bot knowledge file. Everything the bot tells customers comes from here.
+#  Edit the text, prices and answers freely, then send /reload to the bot.
+#  Lines starting with # are comments and are ignored.
+# ==========================================================
+
+brand: "Amin Zare | AI tutorials"
+channel_link: "https://t.me/AminZare_Ai"
+instagram: "https://instagram.com/aminzare.ai"
+
+# Message the user sees after /start
+welcome: |
+  سلام {name} 👋
+  به ربات «امین زارع» خوش اومدی.
+
+  اینجا می‌تونی:
+  🎁 فایل رایگان ۳۰ پرامپت حرفه‌ای رو بگیری
+  🛍 محصولات و خدمات رو ببینی
+  💬 سؤال یا سفارشت رو مستقیم بفرستی
+
+  از دکمه‌های پایین شروع کن 👇
+
+# Automatic reply right after a customer sends a message (only "got it, I'll reply soon")
+# Set auto_ack: false if you don't want any automatic reply
+auto_ack: true
+ack_text: "پیامت رسید ✅ به‌زودی جوابت رو می‌دم."
+
+# Free gift (lead magnet). To set the file: send the PDF to the bot with the caption #leadmagnet
+gift:
+  require_channel_join: true
+  join_text: |
+    🎁 برای گرفتن فایل رایگان، اول عضو کانال شو و بعد دکمه‌ی «عضو شدم» رو بزن.
+  sent_text: |
+    اینم فایلت 🎁
+    اگه دوستت هم لازمش داره، این لینک اختصاصی خودته؛ هر کسی با این لینک بیاد به اسم تو ثبت می‌شه:
+    {ref_link}
+
+# Products: shown with the «محصولات و خدمات» button
+products:
+  - name: "VPN مخصوص هوش مصنوعی"
+    text: |
+      🔐 VPN مخصوص هوش مصنوعی
+      IP ثابت و تمیز برای ChatGPT، Claude، Gemini و Midjourney؛ بدون بلاک شدن اکانت.
+      💰 قیمت ماهانه: [قیمت را اینجا بنویس]
+      برای سفارش دکمه‌ی «ثبت سفارش» رو بزن.
+  - name: "تولید تبلیغ و محتوا با AI"
+    text: |
+      🎬 تولید تبلیغ تصویری و ویدیویی با هوش مصنوعی
+      برای برندها، فروشگاه‌ها و پیج‌ها؛ از ایده تا خروجی نهایی.
+      💰 قیمت: بسته به پروژه، از [حداقل قیمت]
+      نمونه‌کارها در کانال: https://t.me/AminZare_Ai
+  - name: "ورکشاپ و آموزش"
+    text: |
+      🎓 ورکشاپ‌ها و دوره‌ها
+      اطلاع‌رسانی ورکشاپ بعدی فقط در کانال انجام می‌شه. عضو کانال باش 👇
+      https://t.me/AminZare_Ai
+
+# Shown with the «ثبت سفارش» button
+order_text: |
+  📝 برای ثبت سفارش این‌ها رو در یک پیام بفرست:
+  ۱. کدوم محصول یا خدمت
+  ۲. توضیح کوتاه نیازت (برای تبلیغ: نوع کسب‌وکار و هدف)
+  ۳. بعد از پرداخت، عکس رسید رو همین‌جا بفرست
+
+# Ready answers. Under every customer message the bot shows these as buttons so you can send one with a single tap.
+quick_replies:
+  قیمت VPN: |
+    قیمت VPN مخصوص هوش مصنوعی ماهی [قیمت] هست؛ IP ثابت و مناسب ChatGPT، Claude و Gemini.
+    اگه بخوای الان برات فعالش می‌کنم 🙌
+  نحوه پرداخت: |
+    پرداخت کارت‌به‌کارت:
+    [شماره کارت را خودت اینجا بنویس]
+    به نام [نام]
+    بعد از پرداخت، عکس رسید رو همین‌جا بفرست ✅
+  نمونه‌کار: |
+    نمونه‌کارهام توی کانال هست 👇
+    https://t.me/AminZare_Ai
+    بگو چه نوع کسب‌وکاری داری تا یه نمونه‌ی نزدیک به کارت نشونت بدم.
+  پیگیری: "ممنون از صبرت 🙏 دارم کارت رو انجام می‌دم و خبرت می‌کنم."
+
+# Only used if you add an AI API (LLM_API_KEY): the bot's style for writing reply drafts
+tone: |
+  صمیمی، کوتاه، مطمئن و محترمانه. فارسی محاوره‌ای. حداکثر ۴-۵ خط.
+  قیمتی که در این فایل نیامده را هرگز نگو؛ بگو امین خودش اعلام می‌کند.
+  اگر مشتری مردد است، یک سؤال برای فهمیدن نیازش بپرس.
