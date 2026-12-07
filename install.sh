@@ -21,7 +21,7 @@ else
   read -r -s -p "توکن ربات از BotFather (موقع تایپ نمایش داده نمی‌شود): " BOT_TOKEN; echo
   ADMIN_ID=5957156857
   CHANNEL_ID=@AminZare_Ai
-  GITHUB_REPO="${GITHUB_REPO:-}"
+  GITHUB_REPO=amiiinzare94-star/aminzare-bot
   GITHUB_TOKEN=""
   umask 077
   sed -e "s|^BOT_TOKEN=.*|BOT_TOKEN=${BOT_TOKEN}|" \
