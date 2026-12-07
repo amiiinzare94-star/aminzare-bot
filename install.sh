@@ -3,30 +3,30 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-echo "== نصب ربات امین زارع =="
+echo "== AminZare bot installer =="
 
 command -v curl >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq curl)
 if ! command -v docker >/dev/null 2>&1; then
-  echo "-> نصب Docker..."
+  echo "-> Installing Docker..."
   curl -fsSL https://get.docker.com | sh
 fi
 if ! docker compose version >/dev/null 2>&1; then
-  echo "Docker Compose پیدا نشد. Docker را به‌روز کنید و دوباره اجرا کنید." >&2
+  echo "Docker Compose not found. Update Docker and run again." >&2
   exit 1
 fi
 
 if [ -f .env ]; then
-  echo "-> فایل .env از قبل هست؛ همان استفاده می‌شود. (برای تنظیم دوباره: rm .env و اجرای دوباره)"
+  echo "-> .env already exists, using it. (To reconfigure: rm .env and run again)"
 else
   echo
   while true; do
-    read -r -p "توکن ربات را از BotFather پیست یا تایپ کن و Enter بزن: " BOT_TOKEN
+    read -r -p "PASTE THE BOT TOKEN HERE, then press Enter: " BOT_TOKEN
     BOT_TOKEN="$(echo "$BOT_TOKEN" | tr -d '[:space:]')"
     if curl -fs "https://api.telegram.org/bot${BOT_TOKEN}/getMe" | grep -q '"ok":true'; then
-      echo "✅ توکن درست است."
+      echo "OK - token is valid."
       break
     fi
-    echo "❌ این توکن درست نیست. دوباره امتحان کن."
+    echo "WRONG token, try again."
   done
   ADMIN_ID=5957156857
   CHANNEL_ID=@AminZare_Ai
@@ -43,9 +43,9 @@ else
 fi
 
 mkdir -p data
-echo "-> ساخت و اجرای ربات..."
+echo "-> Building and starting the bot..."
 docker compose up -d --build
 sleep 8
 docker compose logs --tail 20
 echo
-echo "اگر بالا «bot ready» را می‌بینی، ربات روشن است. حالا به ربات در تلگرام /start بده."
+echo "If you see \"bot ready\" above, the bot is running. ALL DONE."
