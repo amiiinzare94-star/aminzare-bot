@@ -146,3 +146,20 @@ async def run5():
     assert "1111-2222" in last and "۱۵۰٬۰۰۰ تومان" in last and "رسید" in last, last
     print("CARD OK")
 asyncio.run(run5())
+
+async def run6():
+    M.KB = M.load_kb()
+    tid = M.db.add_ticket(555, "🛒 سفارش VPN: ۲۵ گیگ · مبلغ ۳۷۵٬۰۰۰ تومان")
+    M.db.update_ticket(tid, admin_msg_id=999)
+    await M.on_ticket_button(upd(100, data=f"t:cfg:{tid}"), ctx)
+    await M.admin_message(upd(100, Msg(text="vless://abc@1.2.3.4:443?type=tcp#amin")), ctx)
+    last = [e for e in log if e[0]=="send" and e[1]==555][-1]
+    assert "vless://abc" in last[2] and "۲۵ گیگ" in last[2] and "V2BOX" in last[2], last[2]
+    assert last[3].inline_keyboard[0][0].callback_data == "u:support"
+    ctx.user_data = {}
+    await M.on_user_button(upd(555, data="u:support"), ctx)
+    await M.customer_message(upd(555, Msg(text="وصل نمیشه")), ctx)
+    card = [e for e in log if e[0]=="send" and e[1]==100][-1]
+    assert "تیکت پشتیبانی" in card[2], card[2]
+    print("CONFIG OK")
+asyncio.run(run6())

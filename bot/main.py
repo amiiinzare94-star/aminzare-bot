@@ -310,6 +310,9 @@ async def admin_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         db.set("payment_text", m.text.strip())
         return await send_text(ctx.bot, cfg.admin_id, "✅ اطلاعات پرداخت ذخیره شد. از این به بعد بعد از هر سفارش خودکار برای مشتری فرستاده می‌شه:\n\n"
                                + html.escape(m.text.strip()))
+    if kind == "t_config" and m.text:
+        tid = st["id"]; st.clear()
+        return await send_config(ctx, tid, m.text.strip())
     if kind == "t_write":
         tid = st["id"]; st.clear()
         return await answer_ticket(ctx, tid, copy_from=m)
@@ -520,7 +523,7 @@ async def job_weekly(ctx: ContextTypes.DEFAULT_TYPE):
 
 def main_menu() -> Kb:
     return Kb([[Btn("🎁 فایل رایگان ۳۰ پرامپت", callback_data="u:gift")],
-               [Btn("🔐 خرید VPN", callback_data="u:vpn")],
+               [Btn("🔐 خرید VPN", callback_data="u:vpn"), Btn("🆘 پشتیبانی", callback_data="u:support")],
                [Btn("🛍 محصولات و خدمات", callback_data="u:products"),
                 Btn("📝 ثبت سفارش", callback_data="u:order")],
                [Btn("📢 کانال آموزش", url=KB.get("channel_link", "https://t.me/AminZare_Ai"))]])
@@ -598,6 +601,11 @@ async def on_user_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         rows.append([Btn("✍️ حجم دلخواه", callback_data="u:gbc")])
         await send_text(ctx.bot, u.id, html.escape(v["choose_text"].format(price=money(v["price_per_gb"]))),
                         reply_markup=Kb(rows))
+    elif parts[1] == "support":
+        ctx.user_data.pop("await_gb", None)
+        ctx.user_data["support"] = True
+        await send_text(ctx.bot, u.id, html.escape(KB.get("support_text",
+                        "🆘 مشکلت رو با جزئیات بنویس (اگه می‌شه اسکرین‌شات هم بفرست) تا تیکتت ثبت بشه.")))
     elif parts[1] == "gbc":
         ctx.user_data["await_gb"] = True
         v = vpn_cfg()
@@ -648,7 +656,8 @@ def ticket_keyboard(tid: int, has_draft: bool) -> Kb:
     qr = list(KB.get("quick_replies", {}).keys())
     rows = [[Btn(f"⚡️ {k}", callback_data=f"q:{tid}:{i}") for i, k in enumerate(qr[j:j + 2], start=j)]
             for j in range(0, len(qr), 2)]
-    act = [Btn("✏️ نوشتن جواب", callback_data=f"t:write:{tid}")]
+    act = [Btn("✏️ نوشتن جواب", callback_data=f"t:write:{tid}"),
+           Btn("🔗 ارسال کانفیگ", callback_data=f"t:cfg:{tid}")]
     if has_draft:
         act.insert(0, Btn("✅ ارسال پیش‌نویس", callback_data=f"t:send:{tid}"))
     rows.append(act)
@@ -673,6 +682,11 @@ async def customer_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
     label = body or ("[عکس]" if m.photo else "[ویدیو]" if m.video else "[فایل]" if m.document
                      else "[ویس]" if m.voice else "[پیام]")
+    if ctx.user_data.pop("support", False):
+        label = "🆘 تیکت پشتیبانی: " + label
+        await send_text(ctx.bot, u.id, html.escape(KB.get("support_done_text",
+                        "✅ تیکتت ثبت شد. در اسرع وقت پیگیری می‌کنیم 🙏")))
+        return await create_ticket(ctx, u, label, body, media_msg=None if m.text else m)
     # automatic acknowledgement (fixed text from knowledge.yaml, at most every 10 minutes)
     acks = ctx.application.bot_data.setdefault("acks", {})
     if KB.get("auto_ack", True) and time.time() - acks.get(u.id, 0) > ACK_COOLDOWN:
@@ -703,6 +717,34 @@ async def create_ticket(ctx, u, label: str, body: str, media_msg=None):
     if media_msg is not None:  # forward the media itself (receipt photo, voice, file)
         await ctx.bot.copy_message(cfg.admin_id, u.id, media_msg.message_id, reply_to_message_id=msg.message_id)
     return tid
+
+
+def support_kb() -> Kb:
+    return Kb([[Btn("🆘 پشتیبانی", callback_data="u:support")]])
+
+
+async def send_config(ctx, tid: int, link: str):
+    t = db.ticket(tid)
+    gb = re.search(r"([\d۰-۹]+) گیگ", t["text"] or "")
+    v = vpn_cfg()
+    msg = "✅ <b>سرویست فعال شد!</b>"
+    if gb:
+        msg += f"\n🔐 VPN اختصاصی · {gb.group(1)} گیگ"
+    msg += ("\n\n🔗 <b>لینک اتصال</b> (روش بزن تا کپی بشه):\n"
+            f"<code>{html.escape(link)}</code>\n\n"
+            f"📱 <b>آموزش اتصال:</b>\n{html.escape(v.get('connect_guide', '').strip())}")
+    try:
+        await send_text(ctx.bot, t["user_id"], msg, reply_markup=support_kb())
+    except Forbidden:
+        return await send_text(ctx.bot, cfg.admin_id, "⚠️ این کاربر ربات رو بلاک کرده؛ کانفیگ نرسید.")
+    db.log(t["user_id"], "amin", "[کانفیگ ارسال شد]")
+    db.update_ticket(tid, status="answered")
+    try:
+        await ctx.bot.edit_message_reply_markup(cfg.admin_id, t["admin_msg_id"],
+                                                reply_markup=Kb([[Btn("✅ کانفیگ ارسال شد", callback_data="noop")]]))
+    except BadRequest:
+        pass
+    await send_text(ctx.bot, cfg.admin_id, f"✅ کانفیگ و آموزش اتصال برای مشتری #{fa(tid)} ارسال شد.")
 
 
 async def answer_ticket(ctx, tid: int, text: str | None = None, copy_from: Message | None = None):
@@ -750,6 +792,9 @@ async def on_ticket_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     elif action == "write":
         st = admin_state(ctx); st.clear(); st.update(kind="t_write", id=tid)
         await send_text(ctx.bot, cfg.admin_id, f"✏️ جوابت به پیام #{fa(tid)} رو بفرست (متن، عکس یا ویس). /cancel برای لغو")
+    elif action == "cfg":
+        st = admin_state(ctx); st.clear(); st.update(kind="t_config", id=tid)
+        await send_text(ctx.bot, cfg.admin_id, f"🔗 لینک کانفیگ مشتری #{fa(tid)} رو پیست کن و بفرست. (/cancel برای لغو)")
     elif action == "close":
         db.update_ticket(tid, status="closed")
         await q.edit_message_reply_markup(Kb([[Btn("✔️ بسته شد", callback_data="noop")]]))
