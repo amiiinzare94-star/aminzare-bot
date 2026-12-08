@@ -606,9 +606,7 @@ async def on_user_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if buy == "vpn":
             rows.append([Btn("🛒 خرید VPN", callback_data="u:vpn")])
         elif buy == "ad":
-            rows.append([Btn("🎬 ثبت سفارش", callback_data="u:ad"), Btn("🖼 نمونه‌کارها", callback_data="u:port")])
-        elif buy == "ask":
-            rows.append([Btn("💬 سؤال دارم", callback_data="u:ask")])
+            rows.append([Btn("🎬 ثبت سفارش", callback_data="u:ad")])
         rows.append([Btn("🔙 بازگشت", callback_data="u:products")])
         kb = Kb(rows)
         await send_text(ctx.bot, u.id, html.escape(p["text"]), reply_markup=kb)
