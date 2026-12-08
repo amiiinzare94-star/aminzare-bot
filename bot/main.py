@@ -387,7 +387,7 @@ ADMIN_HELP = """<b>راهنمای مدیریت</b>
 
 💳 <b>کارت بانکی:</b> با /setcard شماره کارت رو ثبت کن؛ بعد از هر سفارش VPN خودکار برای مشتری فرستاده می‌شه.
 
-/queue صف پست‌ها · /stats آمار · /reload بارگذاری دوباره‌ی knowledge.yaml · /cancel لغو"""
+/queue صف پست‌ها · /stats آمار و فروش · /backup نسخه‌ی پشتیبان · /reload بارگذاری دوباره‌ی knowledge.yaml · /cancel لغو"""
 
 
 async def cmd_help(update: Update, ctx):
@@ -418,13 +418,19 @@ async def stats_text(ctx, days: int) -> str:
         members = "؟"
     refs = "\n".join(f"  {fa(i + 1)}. {html.escape(r['fname'] or '')} @{r['uname'] or '-'}: {fa(r['n'])} نفر"
                      for i, r in enumerate(s["top_refs"])) or "  هنوز کسی"
+    sl = db.sales(int(time.time()) - days * 86400)
+    sales = (f"\n\n<b>💰 فروش {fa(days)} روز اخیر</b>\n"
+             f"VPN تحویل‌شده: {fa(sl['vpn_delivered'])} سفارش · {fa(sl['vpn_gb'])} گیگ · {money(sl['vpn_amount'])}\n"
+             f"سفارش VPN ثبت‌شده: {fa(sl['vpn_orders'])} · منتظر پرداخت/تحویل (کل): {fa(sl['vpn_pending'])}\n"
+             f"سفارش تولید محتوا: {fa(sl['ad_orders'])}\n"
+             f"کل مشتری‌های خریدکرده: {fa(sl['customers'])}")
     return (f"<b>📊 آمار {fa(days)} روز اخیر</b>\n"
             f"عضو کانال: {members}\n"
             f"کاربران ربات: {fa(s['users'])} (جدید: {fa(s['new_users'])})\n"
             f"فایل هدیه گرفته‌اند: {fa(s['gifts'])}\n"
             f"پیام مشتری: {fa(s['tickets'])} · بی‌پاسخ: {fa(s['open_tickets'])}\n"
             f"پست منتشرشده: {fa(s['published'])}\n"
-            f"بهترین معرف‌ها:\n{refs}")
+            f"بهترین معرف‌ها:\n{refs}" + sales)
 
 
 async def cmd_reload(update: Update, ctx):
@@ -526,6 +532,36 @@ async def job_morning(ctx: ContextTypes.DEFAULT_TYPE):
     await send_text(ctx.bot, cfg.admin_id,
                     f"☀️ صبح بخیر! برای امروز {fa(n)} پست زمان‌بندی شده.\n"
                     "پست‌های امروز رو اینجا بفرست تا زمان‌بندی‌شون کنم.")
+
+
+async def job_reminders(ctx: ContextTypes.DEFAULT_TYPE):
+    v = vpn_cfg()
+    for o in db.due_reminders(int(time.time())):
+        db.mark_reminded(o["id"])
+        try:
+            await send_text(ctx.bot, o["user_id"], html.escape(v.get("reminder_text", "")),
+                            reply_markup=Kb([[Btn("🔐 خرید / شارژ مجدد", callback_data="u:vpn")]]))
+        except (Forbidden, BadRequest):
+            pass
+
+
+async def job_backup(ctx: ContextTypes.DEFAULT_TYPE):
+    import os
+    folder = os.path.join(os.path.dirname(cfg.db_path) or ".", "backups")
+    os.makedirs(folder, exist_ok=True)
+    db.backup(os.path.join(folder, f"bot-{datetime.now(cfg.tz):%Y-%m-%d}.db"))
+    for f in sorted(os.listdir(folder))[:-14]:  # keep two weeks
+        os.remove(os.path.join(folder, f))
+
+
+async def cmd_backup(update: Update, ctx):
+    import os
+    path = os.path.join(os.path.dirname(cfg.db_path) or ".", "backup-now.db")
+    db.backup(path)
+    with open(path, "rb") as f:
+        await ctx.bot.send_document(cfg.admin_id, f, filename=f"aminzare-bot-{datetime.now(cfg.tz):%Y-%m-%d}.db",
+                                    caption="💾 نسخه‌ی پشتیبان اطلاعات ربات (مشتری‌ها، سفارش‌ها، تیکت‌ها). جای امن نگهش دار.")
+    os.remove(path)
 
 
 async def job_weekly(ctx: ContextTypes.DEFAULT_TYPE):
@@ -650,8 +686,9 @@ async def on_user_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             return
         qs = ad_cfg()["questions"]
         lines = "\n".join(f"• {q_['label']}: {a}" for q_, a in zip(qs, st["answers"]))
-        label = "🎬 سفارش تبلیغ با AI\n" + lines
-        await create_ticket(ctx, u, label, label)
+        label = "🎬 سفارش تولید محتوا با AI\n" + lines
+        tid = await create_ticket(ctx, u, label, label)
+        db.add_order(tid, u.id, "ad")
         await send_text(ctx.bot, u.id, html.escape(ad_cfg()["done_text"]))
     elif parts[1] == "ask":
         ctx.user_data.pop("await_gb", None); ctx.user_data.pop("ad", None)
@@ -676,7 +713,8 @@ async def on_user_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         pay = payment_message(total)
         if pay:
             label += "\n💳 اطلاعات کارت خودکار برای مشتری فرستاده شد؛ منتظر رسید باش."
-        await create_ticket(ctx, u, label, label)
+        tid = await create_ticket(ctx, u, label, label)
+        db.add_order(tid, u.id, "vpn", gb, gb * v["price_per_gb"])
         await send_text(ctx.bot, u.id, "✅ سفارشت ثبت شد!")
         await send_text(ctx.bot, u.id, pay or html.escape(v["ordered_text"]))
 
@@ -841,6 +879,10 @@ async def send_config(ctx, tid: int, link: str):
     except Forbidden:
         return await send_text(ctx.bot, cfg.admin_id, "⚠️ این کاربر ربات رو بلاک کرده؛ کانفیگ نرسید.")
     db.log(t["user_id"], "amin", "[کانفیگ ارسال شد]")
+    o = db.order_by_ticket(tid)
+    if o:
+        days = int(vpn_cfg().get("reminder_days", 0) or 0)
+        db.deliver_order(o["id"], int(time.time()) + days * 86400 if days else None)
     db.update_ticket(tid, status="answered")
     try:
         await ctx.bot.edit_message_reply_markup(cfg.admin_id, t["admin_msg_id"],
@@ -926,6 +968,8 @@ async def post_init(app: Application):
         app.job_queue.run_once(job_publish, when=when, data=r["id"], name=f"post-{r['id']}")
     h, m = map(int, cfg.draft_time.split(":"))
     app.job_queue.run_daily(job_morning, time=dtime(h, m, tzinfo=cfg.tz), name="morning")
+    app.job_queue.run_daily(job_reminders, time=dtime(12, 0, tzinfo=cfg.tz), name="reminders")
+    app.job_queue.run_daily(job_backup, time=dtime(4, 0, tzinfo=cfg.tz), name="backup")
     # PTB days: 0=Sunday … 5=Friday, 6=Saturday
     if cfg.inbox_enabled:
         app.job_queue.run_repeating(job_inbox, interval=cfg.github_poll_min * 60, first=15, name="inbox")
@@ -945,6 +989,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("cancel", cmd_cancel, filters=admin))
     app.add_handler(CommandHandler("setcard", cmd_setcard, filters=admin))
     app.add_handler(CommandHandler("portfolio_clear", cmd_portfolio_clear, filters=admin))
+    app.add_handler(CommandHandler("backup", cmd_backup, filters=admin))
     app.add_handler(CommandHandler("queue", cmd_queue, filters=admin))
     app.add_handler(CommandHandler("stats", cmd_stats, filters=admin))
     app.add_handler(CommandHandler("reload", cmd_reload, filters=admin))

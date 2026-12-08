@@ -177,10 +177,29 @@ async def run7():
     assert "کافه رز" in summ and "عکس تبلیغاتی" in summ and "همین هفته" in summ, summ
     await M.on_user_button(upd(555, data="u:adok"), ctx)
     card = [e for e in log if e[0]=="send" and e[1]==100][-1][2]
-    assert "سفارش تبلیغ" in card and "کافه رز" in card, card
+    assert "سفارش تولید محتوا" in card and "کافه رز" in card, card
     # portfolio
     m = Msg(caption="کمپین کافه #portfolio", photo=[types.SimpleNamespace(file_id="PH1")])
     await M.admin_message(upd(100, m), ctx)
     assert "PH1" in M.db.get("portfolio")
     print("AD OK")
 asyncio.run(run7())
+
+async def run8():
+    import time as _t
+    M.KB = M.load_kb(); ctx.user_data = {}
+    await M.on_user_button(upd(555, data="u:vpnok:10"), ctx)
+    o = M.db.order_by_ticket(max(r["id"] for r in [M.db.ticket(i) for i in range(1, 50) if M.db.ticket(i)]))
+    assert o and o["amount"] == 150000
+    await M.send_config(ctx, o["ticket_id"], "vless://x")
+    st = await M.stats_text(ctx, 7)
+    assert "۱۵۰٬۰۰۰ تومان" in st, st
+    M.db.conn  # force reminder due
+    with M.db.conn() as c: c.execute("UPDATE orders SET remind_at=0 WHERE id=?", (o["id"],))
+    await M.job_reminders(ctx)
+    last = [e for e in log if e[0]=="send" and e[1]==555][-1][2]
+    assert "حجم باقی" in last
+    import os; os.environ  # backup
+    await M.job_backup(ctx)
+    print("SALES OK")
+asyncio.run(run8())

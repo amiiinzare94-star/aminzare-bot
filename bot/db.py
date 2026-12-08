@@ -41,6 +41,19 @@ CREATE TABLE IF NOT EXISTS history (
     text TEXT NOT NULL,
     at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id INTEGER,
+    user_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,                         -- vpn | ad
+    gb INTEGER,
+    amount INTEGER,
+    status TEXT NOT NULL DEFAULT 'pending',     -- pending | delivered
+    created_at INTEGER NOT NULL,
+    delivered_at INTEGER,
+    remind_at INTEGER,
+    reminded INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT
@@ -150,6 +163,50 @@ class DB:
     def ref_count(self, user_id: int) -> int:
         with self.conn() as c:
             return c.execute("SELECT COUNT(*) FROM users WHERE ref_by=?", (user_id,)).fetchone()[0]
+
+    # ---- orders
+    def add_order(self, ticket_id, user_id, kind, gb=None, amount=None) -> int:
+        with self.conn() as c:
+            return c.execute("INSERT INTO orders(ticket_id,user_id,kind,gb,amount,created_at) VALUES(?,?,?,?,?,?)",
+                             (ticket_id, user_id, kind, gb, amount, int(time.time()))).lastrowid
+
+    def order_by_ticket(self, ticket_id):
+        with self.conn() as c:
+            return c.execute("SELECT * FROM orders WHERE ticket_id=?", (ticket_id,)).fetchone()
+
+    def deliver_order(self, oid: int, remind_at=None):
+        with self.conn() as c:
+            c.execute("UPDATE orders SET status='delivered', delivered_at=?, remind_at=? WHERE id=?",
+                      (int(time.time()), remind_at, oid))
+
+    def due_reminders(self, now: int):
+        with self.conn() as c:
+            return c.execute("SELECT * FROM orders WHERE kind='vpn' AND status='delivered' AND reminded=0 "
+                             "AND remind_at IS NOT NULL AND remind_at<=?", (now,)).fetchall()
+
+    def mark_reminded(self, oid: int):
+        with self.conn() as c:
+            c.execute("UPDATE orders SET reminded=1 WHERE id=?", (oid,))
+
+    def sales(self, since: int):
+        with self.conn() as c:
+            q = lambda sql, *a: c.execute(sql, a).fetchone()[0]
+            return {
+                "vpn_orders": q("SELECT COUNT(*) FROM orders WHERE kind='vpn' AND created_at>=?", since),
+                "vpn_delivered": q("SELECT COUNT(*) FROM orders WHERE kind='vpn' AND status='delivered' AND delivered_at>=?", since),
+                "vpn_gb": q("SELECT COALESCE(SUM(gb),0) FROM orders WHERE kind='vpn' AND status='delivered' AND delivered_at>=?", since),
+                "vpn_amount": q("SELECT COALESCE(SUM(amount),0) FROM orders WHERE kind='vpn' AND status='delivered' AND delivered_at>=?", since),
+                "vpn_pending": q("SELECT COUNT(*) FROM orders WHERE kind='vpn' AND status='pending'"),
+                "ad_orders": q("SELECT COUNT(*) FROM orders WHERE kind='ad' AND created_at>=?", since),
+                "customers": q("SELECT COUNT(DISTINCT user_id) FROM orders WHERE status='delivered'"),
+            }
+
+    def backup(self, dest: str):
+        src = sqlite3.connect(self.path)
+        dst = sqlite3.connect(dest)
+        with dst:
+            src.backup(dst)
+        src.close(); dst.close()
 
     # ---- tickets & history
     def add_ticket(self, user_id: int, text: str) -> int:
