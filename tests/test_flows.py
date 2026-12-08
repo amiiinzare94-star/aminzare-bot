@@ -36,7 +36,7 @@ class JQ:
         return [types.SimpleNamespace(schedule_removal=lambda: jq.jobs.pop(name, None))] if name in self.jobs else []
 
 class App: bot_data = {}
-ctx = types.SimpleNamespace(bot=Bot(), job_queue=JQ(), application=App(), args=[])
+ctx = types.SimpleNamespace(bot=Bot(), job_queue=JQ(), application=App(), args=[], user_data={})
 def upd(uid, msg=None, data=None):
     u = types.SimpleNamespace(id=uid, username="ali", first_name="علی", full_name="علی رضایی")
     q = None
@@ -120,3 +120,19 @@ async def run3():
     assert f"post-{new[0]['id']}" in ctx.job_queue.jobs
     print("INBOX OK")
 asyncio.run(run3())
+
+async def run4():
+    M.KB = M.load_kb()
+    ctx.user_data = {}
+    await M.on_user_button(upd(555, data="u:vpn"), ctx)
+    await M.on_user_button(upd(555, data="u:gbc"), ctx)
+    await M.customer_message(upd(555, Msg(text="۲۵ گیگ")), ctx)
+    summ = [e for e in log if e[0]=="send" and e[1]==555][-1]
+    assert "۳۷۵٬۰۰۰ تومان" in summ[2], summ[2]
+    n0 = M.db.stats(0)["tickets"]
+    await M.on_user_button(upd(555, data="u:vpnok:25"), ctx)
+    assert M.db.stats(0)["tickets"] == n0 + 1
+    card = [e for e in log if e[0]=="send" and e[1]==100][-1]
+    assert "سفارش VPN" in card[2] and "۲۵ گیگ" in card[2]
+    print("VPN OK")
+asyncio.run(run4())

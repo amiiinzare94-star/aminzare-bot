@@ -496,6 +496,7 @@ async def job_weekly(ctx: ContextTypes.DEFAULT_TYPE):
 
 def main_menu() -> Kb:
     return Kb([[Btn("🎁 فایل رایگان ۳۰ پرامپت", callback_data="u:gift")],
+               [Btn("🔐 خرید VPN", callback_data="u:vpn")],
                [Btn("🛍 محصولات و خدمات", callback_data="u:products"),
                 Btn("📝 ثبت سفارش", callback_data="u:order")],
                [Btn("📢 کانال آموزش", url=KB.get("channel_link", "https://t.me/AminZare_Ai"))]])
@@ -558,12 +559,60 @@ async def on_user_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await send_text(ctx.bot, u.id, "🛍 کدوم رو می‌خوای ببینی؟", reply_markup=kb)
     elif parts[1] == "prod":
         p = KB.get("products", [])[int(parts[2])]
-        kb = Kb([[Btn("📝 ثبت سفارش", callback_data="u:order"), Btn("🔙 منو", callback_data="u:menu")]])
+        first = Btn("🛒 خرید", callback_data="u:vpn") if p.get("buy") == "vpn" else Btn("📝 ثبت سفارش", callback_data="u:order")
+        kb = Kb([[first, Btn("🔙 منو", callback_data="u:menu")]])
         await send_text(ctx.bot, u.id, html.escape(p["text"]), reply_markup=kb)
     elif parts[1] == "order":
         await send_text(ctx.bot, u.id, html.escape(KB.get("order_text", "سفارشت رو بنویس.")))
     elif parts[1] == "menu":
         await send_text(ctx.bot, u.id, "منو 👇", reply_markup=main_menu())
+    elif parts[1] == "vpn":
+        ctx.user_data.pop("await_gb", None)
+        v = vpn_cfg()
+        pk = v["packages"]
+        rows = [[Btn(f"{fa(g)} گیگ", callback_data=f"u:gb:{g}") for g in pk[j:j + 3]] for j in range(0, len(pk), 3)]
+        rows.append([Btn("✍️ حجم دلخواه", callback_data="u:gbc")])
+        await send_text(ctx.bot, u.id, html.escape(v["choose_text"].format(price=money(v["price_per_gb"]))),
+                        reply_markup=Kb(rows))
+    elif parts[1] == "gbc":
+        ctx.user_data["await_gb"] = True
+        v = vpn_cfg()
+        await send_text(ctx.bot, u.id, f"چند گیگ می‌خوای؟ فقط عدد رو بفرست (بین {fa(v['min_gb'])} تا {fa(v['max_gb'])}).")
+    elif parts[1] == "gb":
+        await vpn_summary(ctx, u.id, int(parts[2]))
+    elif parts[1] == "vpnok":
+        gb = int(parts[2])
+        v = vpn_cfg()
+        label = f"🛒 سفارش VPN: {fa(gb)} گیگ · مبلغ {money(gb * v['price_per_gb'])}"
+        await create_ticket(ctx, u, label, label)
+        await send_text(ctx.bot, u.id, html.escape(v["ordered_text"]))
+
+
+def vpn_cfg() -> dict:
+    v = {"price_per_gb": 15000, "packages": [10, 20, 30, 50, 100], "min_gb": 1, "max_gb": 1000,
+         "choose_text": "چند گیگ VPN می‌خوای؟ قیمت هر گیگ {price}",
+         "summary_text": "🧾 سفارش تو:\n🔐 VPN اختصاصی · {gb} گیگ\n💰 مبلغ: {total}\n\nتأیید می‌کنی؟",
+         "ordered_text": "✅ سفارشت ثبت شد!\nبه‌زودی شماره کارت برات فرستاده می‌شه. بعد از پرداخت، عکس رسید رو همین‌جا بفرست تا سرویست فعال بشه."}
+    v.update(KB.get("vpn") or {})
+    return v
+
+
+def money(toman: int) -> str:
+    return fa(f"{toman:,}").replace(",", "٬") + " تومان"
+
+
+def parse_number(text: str):
+    digits = text.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    found = re.findall(r"\d+", digits)
+    return int(found[0]) if found else None
+
+
+async def vpn_summary(ctx, user_id: int, gb: int):
+    v = vpn_cfg()
+    text = v["summary_text"].format(gb=fa(gb), total=money(gb * v["price_per_gb"]))
+    kb = Kb([[Btn("✅ تأیید و ثبت سفارش", callback_data=f"u:vpnok:{gb}")],
+             [Btn("✏️ تغییر حجم", callback_data="u:vpn")]])
+    await send_text(ctx.bot, user_id, html.escape(text), reply_markup=kb)
 
 
 def ticket_keyboard(tid: int, has_draft: bool) -> Kb:
@@ -583,18 +632,30 @@ async def customer_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     db.upsert_user(u.id, u.username, u.first_name)
     body = m.text or m.caption or ""
+
+    # VPN custom volume
+    if ctx.user_data.get("await_gb") and m.text:
+        v = vpn_cfg()
+        n = parse_number(m.text)
+        if n is not None and v["min_gb"] <= n <= v["max_gb"]:
+            ctx.user_data.pop("await_gb", None)
+            return await vpn_summary(ctx, u.id, n)
+        return await send_text(ctx.bot, u.id, f"فقط یه عدد بین {fa(v['min_gb'])} تا {fa(v['max_gb'])} بفرست 🙏")
+
     label = body or ("[عکس]" if m.photo else "[ویدیو]" if m.video else "[فایل]" if m.document
                      else "[ویس]" if m.voice else "[پیام]")
-    history = db.history(u.id)
-    tid = db.add_ticket(u.id, label)
-    db.log(u.id, "customer", label)
-
     # automatic acknowledgement (fixed text from knowledge.yaml, at most every 10 minutes)
     acks = ctx.application.bot_data.setdefault("acks", {})
     if KB.get("auto_ack", True) and time.time() - acks.get(u.id, 0) > ACK_COOLDOWN:
         acks[u.id] = time.time()
         await send_text(ctx.bot, u.id, html.escape(KB.get("ack_text", "پیامت رسید ✅")))
+    await create_ticket(ctx, u, label, body, media_msg=None if m.text else m)
 
+
+async def create_ticket(ctx, u, label: str, body: str, media_msg=None):
+    history = db.history(u.id)
+    tid = db.add_ticket(u.id, label)
+    db.log(u.id, "customer", label)
     draft = None
     if llm and body:
         try:
@@ -610,8 +671,9 @@ async def customer_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     card += "\n\n<i>برای جواب دلخواه روی همین پیام ریپلای کن.</i>"
     msg = await send_text(ctx.bot, cfg.admin_id, card, reply_markup=ticket_keyboard(tid, bool(draft)))
     db.update_ticket(tid, admin_msg_id=msg.message_id)
-    if not m.text:  # forward the media itself (receipt photo, voice, file)
-        await ctx.bot.copy_message(cfg.admin_id, u.id, m.message_id, reply_to_message_id=msg.message_id)
+    if media_msg is not None:  # forward the media itself (receipt photo, voice, file)
+        await ctx.bot.copy_message(cfg.admin_id, u.id, media_msg.message_id, reply_to_message_id=msg.message_id)
+    return tid
 
 
 async def answer_ticket(ctx, tid: int, text: str | None = None, copy_from: Message | None = None):
