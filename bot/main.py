@@ -538,11 +538,9 @@ async def job_weekly(ctx: ContextTypes.DEFAULT_TYPE):
 
 def main_menu() -> Kb:
     return Kb([[Btn("🎁 فایل رایگان ۳۰ پرامپت", callback_data="u:gift")],
-               [Btn("🎬 سفارش تبلیغ با AI", callback_data="u:ad"), Btn("🖼 نمونه‌کارها", callback_data="u:port")],
-               [Btn("🔐 خرید VPN", callback_data="u:vpn"), Btn("🆘 پشتیبانی", callback_data="u:support")],
-               [Btn("🛍 محصولات و خدمات", callback_data="u:products"),
-                Btn("📝 ثبت سفارش", callback_data="u:order")],
-               [Btn("📢 کانال آموزش", url=KB.get("channel_link", "https://t.me/AminZare_Ai"))]])
+               [Btn("🛍 محصولات و خدمات", callback_data="u:products")],
+               [Btn("💬 پاسخ به سؤالات", callback_data="u:ask"),
+                Btn("📢 کانال آموزشی", url=KB.get("channel_link", "https://t.me/AminZare_Ai"))]])
 
 
 async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -598,14 +596,21 @@ async def on_user_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await give_gift(update, ctx)
     elif parts[1] == "products":
         prods = KB.get("products", [])
-        kb = Kb([[Btn(p["name"], callback_data=f"u:prod:{i}")] for i, p in enumerate(prods)])
-        await send_text(ctx.bot, u.id, "🛍 کدوم رو می‌خوای ببینی؟", reply_markup=kb)
+        rows = [[Btn(p["name"], callback_data=f"u:prod:{i}")] for i, p in enumerate(prods)]
+        rows.append([Btn("🔙 منوی اصلی", callback_data="u:menu")])
+        await send_text(ctx.bot, u.id, "🛍 محصولات و خدمات\nکدوم رو می‌خوای ببینی؟ 👇", reply_markup=Kb(rows))
     elif parts[1] == "prod":
         p = KB.get("products", [])[int(parts[2])]
-        first = (Btn("🛒 خرید", callback_data="u:vpn") if p.get("buy") == "vpn"
-                 else Btn("🎬 ثبت سفارش", callback_data="u:ad") if p.get("buy") == "ad"
-                 else Btn("📝 ثبت سفارش", callback_data="u:order"))
-        kb = Kb([[first, Btn("🔙 منو", callback_data="u:menu")]])
+        buy = p.get("buy")
+        rows = []
+        if buy == "vpn":
+            rows.append([Btn("🛒 خرید VPN", callback_data="u:vpn")])
+        elif buy == "ad":
+            rows.append([Btn("🎬 ثبت سفارش", callback_data="u:ad"), Btn("🖼 نمونه‌کارها", callback_data="u:port")])
+        elif buy == "ask":
+            rows.append([Btn("💬 سؤال دارم", callback_data="u:ask")])
+        rows.append([Btn("🔙 بازگشت", callback_data="u:products")])
+        kb = Kb(rows)
         await send_text(ctx.bot, u.id, html.escape(p["text"]), reply_markup=kb)
     elif parts[1] == "order":
         await send_text(ctx.bot, u.id, html.escape(KB.get("order_text", "سفارشت رو بنویس.")))
@@ -650,6 +655,10 @@ async def on_user_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         label = "🎬 سفارش تبلیغ با AI\n" + lines
         await create_ticket(ctx, u, label, label)
         await send_text(ctx.bot, u.id, html.escape(ad_cfg()["done_text"]))
+    elif parts[1] == "ask":
+        ctx.user_data.pop("await_gb", None); ctx.user_data.pop("ad", None)
+        ctx.user_data["support"] = "ask"
+        await send_text(ctx.bot, u.id, html.escape(KB.get("ask_text", "💬 سؤالت رو بنویس تا جواب بدم.")))
     elif parts[1] == "support":
         ctx.user_data.pop("await_gb", None); ctx.user_data.pop("ad", None)
         ctx.user_data["support"] = True
@@ -773,10 +782,15 @@ async def customer_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
     label = body or ("[عکس]" if m.photo else "[ویدیو]" if m.video else "[فایل]" if m.document
                      else "[ویس]" if m.voice else "[پیام]")
-    if ctx.user_data.pop("support", False):
-        label = "🆘 تیکت پشتیبانی: " + label
-        await send_text(ctx.bot, u.id, html.escape(KB.get("support_done_text",
-                        "✅ تیکتت ثبت شد. در اسرع وقت پیگیری می‌کنیم 🙏")))
+    mode = ctx.user_data.pop("support", None)
+    if mode:
+        if mode == "ask":
+            label = "💬 سؤال: " + label
+            done = KB.get("ask_done_text", "✅ سؤالت رسید؛ به‌زودی جواب می‌دم 🙏")
+        else:
+            label = "🆘 تیکت پشتیبانی: " + label
+            done = KB.get("support_done_text", "✅ تیکتت ثبت شد. در اسرع وقت پیگیری می‌کنیم 🙏")
+        await send_text(ctx.bot, u.id, html.escape(done))
         return await create_ticket(ctx, u, label, body, media_msg=None if m.text else m)
     # automatic acknowledgement (fixed text from knowledge.yaml, at most every 10 minutes)
     acks = ctx.application.bot_data.setdefault("acks", {})
