@@ -23,6 +23,7 @@ class Bot:
     async def send_photo(self, chat_id, p, caption="", **kw): log.append(("photo", chat_id, caption)); return Msg()
     async def send_video(self, *a, **kw): return Msg()
     async def send_document(self, chat_id, f): log.append(("doc", chat_id, f))
+    async def send_media_group(self, chat_id, media): log.append(("group", chat_id, len(media)))
     async def edit_message_reply_markup(self, *a, **kw): pass
     async def copy_message(self, to, frm, mid, **kw): log.append(("copy", to, frm, mid))
     async def get_chat_member(self, ch, uid): return types.SimpleNamespace(status="member")
@@ -163,3 +164,23 @@ async def run6():
     assert "تیکت پشتیبانی" in card[2], card[2]
     print("CONFIG OK")
 asyncio.run(run6())
+
+async def run7():
+    M.KB = M.load_kb(); ctx.user_data = {}
+    await M.on_user_button(upd(555, data="u:ad"), ctx)
+    await M.customer_message(upd(555, Msg(text="کافه رز")), ctx)
+    await M.on_user_button(upd(555, data="u:adopt:0"), ctx)
+    await M.customer_message(upd(555, Msg(text="معرفی منوی زمستونه، حس گرم")), ctx)
+    await M.on_user_button(upd(555, data="u:adopt:1"), ctx)
+    await M.on_user_button(upd(555, data="u:adopt:-1"), ctx)
+    summ = [e for e in log if e[0]=="send" and e[1]==555][-1][2]
+    assert "کافه رز" in summ and "عکس تبلیغاتی" in summ and "همین هفته" in summ, summ
+    await M.on_user_button(upd(555, data="u:adok"), ctx)
+    card = [e for e in log if e[0]=="send" and e[1]==100][-1][2]
+    assert "سفارش تبلیغ" in card and "کافه رز" in card, card
+    # portfolio
+    m = Msg(caption="کمپین کافه #portfolio", photo=[types.SimpleNamespace(file_id="PH1")])
+    await M.admin_message(upd(100, m), ctx)
+    assert "PH1" in M.db.get("portfolio")
+    print("AD OK")
+asyncio.run(run7())

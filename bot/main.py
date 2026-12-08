@@ -18,8 +18,8 @@ import time
 from datetime import datetime, time as dtime, timedelta
 
 import yaml
-from telegram import (InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, LinkPreviewOptions, Message,
-                      Update)
+from telegram import (InlineKeyboardButton as Btn, InlineKeyboardMarkup as Kb, InputMediaPhoto, InputMediaVideo,
+                      LinkPreviewOptions, Message, Update)
 from telegram.constants import ChatMemberStatus, ParseMode
 from telegram.error import BadRequest, Forbidden
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler,
@@ -281,6 +281,14 @@ async def admin_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         db.set("leadmagnet_file_id", m.document.file_id)
         return await m.reply_text("✅ فایل هدیه ذخیره شد. از این به بعد به اعضای جدید داده می‌شه.")
 
+    # 1b) portfolio item
+    if (photo_id or video_id) and "#portfolio" in (m.caption or ""):
+        items = json.loads(db.get("portfolio", "[]"))
+        cap = (m.caption or "").replace("#portfolio", "").strip()
+        items.append({"t": "p" if photo_id else "v", "id": photo_id or video_id, "cap": cap})
+        db.set("portfolio", json.dumps(items[-10:], ensure_ascii=False))
+        return await m.reply_text(f"✅ به نمونه‌کارها اضافه شد ({len(items[-10:])} از حداکثر ۱۰). برای پاک کردن همه: /portfolio_clear")
+
     # 2) reply to a customer card -> goes straight to that customer
     if m.reply_to_message:
         t = db.ticket_by_admin_msg(m.reply_to_message.message_id)
@@ -356,6 +364,11 @@ def payment_message(total: str) -> str | None:
             "📸 بعد از واریز، <b>عکس رسید</b> رو همین‌جا بفرست تا سرویست فعال بشه ✅")
 
 
+async def cmd_portfolio_clear(update: Update, ctx):
+    db.set("portfolio", "[]")
+    await update.effective_message.reply_text("نمونه‌کارها پاک شد. عکس یا ویدیوی جدید رو با کپشن #portfolio بفرست.")
+
+
 async def cmd_cancel(update: Update, ctx):
     admin_state(ctx).clear()
     await update.effective_message.reply_text("لغو شد.")
@@ -369,6 +382,8 @@ ADMIN_HELP = """<b>راهنمای مدیریت</b>
 💬 <b>مشتری‌ها:</b> هر پیام مشتری اینجا میاد. با دکمه‌های جواب آماده، یا با <b>ریپلای</b> روی کارت مشتری جواب بده. هیچ جوابی بدون تأیید تو ارسال نمی‌شه.
 
 🎁 <b>فایل هدیه:</b> PDF رو با کپشن <code>#leadmagnet</code> بفرست.
+
+🖼 <b>نمونه‌کار:</b> عکس یا ویدیو رو با کپشن <code>#portfolio</code> بفرست (حداکثر ۱۰ تا). /portfolio_clear برای پاک کردن.
 
 💳 <b>کارت بانکی:</b> با /setcard شماره کارت رو ثبت کن؛ بعد از هر سفارش VPN خودکار برای مشتری فرستاده می‌شه.
 
@@ -523,6 +538,7 @@ async def job_weekly(ctx: ContextTypes.DEFAULT_TYPE):
 
 def main_menu() -> Kb:
     return Kb([[Btn("🎁 فایل رایگان ۳۰ پرامپت", callback_data="u:gift")],
+               [Btn("🎬 سفارش تبلیغ با AI", callback_data="u:ad"), Btn("🖼 نمونه‌کارها", callback_data="u:port")],
                [Btn("🔐 خرید VPN", callback_data="u:vpn"), Btn("🆘 پشتیبانی", callback_data="u:support")],
                [Btn("🛍 محصولات و خدمات", callback_data="u:products"),
                 Btn("📝 ثبت سفارش", callback_data="u:order")],
@@ -586,7 +602,9 @@ async def on_user_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await send_text(ctx.bot, u.id, "🛍 کدوم رو می‌خوای ببینی؟", reply_markup=kb)
     elif parts[1] == "prod":
         p = KB.get("products", [])[int(parts[2])]
-        first = Btn("🛒 خرید", callback_data="u:vpn") if p.get("buy") == "vpn" else Btn("📝 ثبت سفارش", callback_data="u:order")
+        first = (Btn("🛒 خرید", callback_data="u:vpn") if p.get("buy") == "vpn"
+                 else Btn("🎬 ثبت سفارش", callback_data="u:ad") if p.get("buy") == "ad"
+                 else Btn("📝 ثبت سفارش", callback_data="u:order"))
         kb = Kb([[first, Btn("🔙 منو", callback_data="u:menu")]])
         await send_text(ctx.bot, u.id, html.escape(p["text"]), reply_markup=kb)
     elif parts[1] == "order":
@@ -594,15 +612,46 @@ async def on_user_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     elif parts[1] == "menu":
         await send_text(ctx.bot, u.id, "منو 👇", reply_markup=main_menu())
     elif parts[1] == "vpn":
-        ctx.user_data.pop("await_gb", None)
+        ctx.user_data.pop("await_gb", None); ctx.user_data.pop("ad", None)
         v = vpn_cfg()
         pk = v["packages"]
         rows = [[Btn(f"{fa(g)} گیگ", callback_data=f"u:gb:{g}") for g in pk[j:j + 3]] for j in range(0, len(pk), 3)]
         rows.append([Btn("✍️ حجم دلخواه", callback_data="u:gbc")])
         await send_text(ctx.bot, u.id, html.escape(v["choose_text"].format(price=money(v["price_per_gb"]))),
                         reply_markup=Kb(rows))
+    elif parts[1] == "port":
+        items = json.loads(db.get("portfolio", "[]"))
+        kb = Kb([[Btn("🎬 سفارش تبلیغ با AI", callback_data="u:ad")]])
+        if not items:
+            return await send_text(ctx.bot, u.id, "نمونه‌کارها رو توی کانال ببین 👇\n" + KB.get("channel_link", ""), reply_markup=kb)
+        media = [(InputMediaPhoto if it["t"] == "p" else InputMediaVideo)(it["id"], caption=it.get("cap") or None)
+                 for it in items]
+        await ctx.bot.send_media_group(u.id, media)
+        await send_text(ctx.bot, u.id, html.escape(ad_cfg()["portfolio_text"]), reply_markup=kb)
+    elif parts[1] == "ad":
+        ctx.user_data.pop("await_gb", None); ctx.user_data.pop("support", None)
+        ctx.user_data["ad"] = {"step": 0, "answers": []}
+        await send_text(ctx.bot, u.id, html.escape(ad_cfg()["intro"]))
+        await ask_ad_step(ctx, u.id)
+    elif parts[1] == "adopt":
+        st = ctx.user_data.get("ad")
+        if not st:
+            return
+        q_ = ad_cfg()["questions"][st["step"]]
+        idx = int(parts[2])
+        val = "—" if idx < 0 else q_["options"][idx]
+        await record_ad_answer(ctx, u, val)
+    elif parts[1] == "adok":
+        st = ctx.user_data.pop("ad", None)
+        if not st:
+            return
+        qs = ad_cfg()["questions"]
+        lines = "\n".join(f"• {q_['label']}: {a}" for q_, a in zip(qs, st["answers"]))
+        label = "🎬 سفارش تبلیغ با AI\n" + lines
+        await create_ticket(ctx, u, label, label)
+        await send_text(ctx.bot, u.id, html.escape(ad_cfg()["done_text"]))
     elif parts[1] == "support":
-        ctx.user_data.pop("await_gb", None)
+        ctx.user_data.pop("await_gb", None); ctx.user_data.pop("ad", None)
         ctx.user_data["support"] = True
         await send_text(ctx.bot, u.id, html.escape(KB.get("support_text",
                         "🆘 مشکلت رو با جزئیات بنویس (اگه می‌شه اسکرین‌شات هم بفرست) تا تیکتت ثبت بشه.")))
@@ -623,6 +672,41 @@ async def on_user_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await create_ticket(ctx, u, label, label)
         await send_text(ctx.bot, u.id, "✅ سفارشت ثبت شد!")
         await send_text(ctx.bot, u.id, pay or html.escape(v["ordered_text"]))
+
+
+def ad_cfg() -> dict:
+    a = {"intro": "🎬 چند تا سؤال کوتاه می‌پرسم تا سفارشت دقیق ثبت بشه.",
+         "questions": [{"label": "کسب‌وکار", "ask": "کسب‌وکارت چیه؟"}],
+         "summary_title": "🧾 خلاصه‌ی سفارشت:", "done_text": "✅ سفارشت ثبت شد! به‌زودی برای هماهنگی و قیمت پیام می‌دم 🙏",
+         "portfolio_text": "اینا چند تا از کارهای منه 👆 برای کسب‌وکار تو هم می‌سازم."}
+    a.update(KB.get("ad_order") or {})
+    return a
+
+
+async def ask_ad_step(ctx, user_id: int):
+    st = ctx.user_data["ad"]
+    q_ = ad_cfg()["questions"][st["step"]]
+    rows = []
+    if q_.get("options"):
+        rows = [[Btn(o, callback_data=f"u:adopt:{i}")] for i, o in enumerate(q_["options"])]
+    if q_.get("optional"):
+        rows.append([Btn("⏭ رد کردن", callback_data="u:adopt:-1")])
+    n, total = st["step"] + 1, len(ad_cfg()["questions"])
+    await send_text(ctx.bot, user_id, f"({fa(n)}/{fa(total)}) " + html.escape(q_["ask"]),
+                    reply_markup=Kb(rows) if rows else None)
+
+
+async def record_ad_answer(ctx, u, value: str):
+    st = ctx.user_data["ad"]
+    st["answers"].append(value.strip()[:500])
+    st["step"] += 1
+    qs = ad_cfg()["questions"]
+    if st["step"] < len(qs):
+        return await ask_ad_step(ctx, u.id)
+    lines = "\n".join(f"• {q_['label']}: {a}" for q_, a in zip(qs, st["answers"]))
+    kb = Kb([[Btn("✅ تأیید و ارسال سفارش", callback_data="u:adok")],
+             [Btn("✏️ از اول", callback_data="u:ad")]])
+    await send_text(ctx.bot, u.id, html.escape(ad_cfg()["summary_title"] + "\n" + lines), reply_markup=kb)
 
 
 def vpn_cfg() -> dict:
@@ -670,6 +754,13 @@ async def customer_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     u = update.effective_user
     db.upsert_user(u.id, u.username, u.first_name)
     body = m.text or m.caption or ""
+
+    # ad order: free-text answers
+    if ctx.user_data.get("ad") and m.text:
+        q_ = ad_cfg()["questions"][ctx.user_data["ad"]["step"]]
+        if q_.get("options") and not q_.get("free_text"):
+            return await send_text(ctx.bot, u.id, "یکی از گزینه‌های بالا رو انتخاب کن 👆")
+        return await record_ad_answer(ctx, u, m.text)
 
     # VPN custom volume
     if ctx.user_data.get("await_gb") and m.text:
@@ -841,6 +932,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("help", cmd_help, filters=admin))
     app.add_handler(CommandHandler("cancel", cmd_cancel, filters=admin))
     app.add_handler(CommandHandler("setcard", cmd_setcard, filters=admin))
+    app.add_handler(CommandHandler("portfolio_clear", cmd_portfolio_clear, filters=admin))
     app.add_handler(CommandHandler("queue", cmd_queue, filters=admin))
     app.add_handler(CommandHandler("stats", cmd_stats, filters=admin))
     app.add_handler(CommandHandler("reload", cmd_reload, filters=admin))
