@@ -30,3 +30,10 @@ async def read_file(repo: str, token: str, path: str) -> dict:
                         headers=_headers(token))
         r.raise_for_status()
         return json.loads(base64.b64decode(r.json()["content"]).decode("utf-8"))
+
+
+async def read_text(repo: str, token: str, path: str) -> str:
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.get(f"{API}/repos/{repo}/contents/{path}", headers=_headers(token))
+        r.raise_for_status()
+        return base64.b64decode(r.json()["content"]).decode("utf-8")

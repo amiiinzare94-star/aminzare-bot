@@ -53,6 +53,28 @@ def load_kb() -> dict:
 KB = load_kb()
 
 
+async def refresh_kb() -> bool:
+    """Pull knowledge.yaml from the GitHub repo so prices/answers can change without touching the server."""
+    global KB
+    if not cfg.inbox_enabled:
+        return False
+    try:
+        text = await inbox.read_text(cfg.github_repo, cfg.github_token, "knowledge.yaml")
+        data = yaml.safe_load(text) or {}
+        if not isinstance(data, dict) or "products" not in data:
+            return False
+        KB = data
+        try:
+            with open(cfg.knowledge_path, "w", encoding="utf-8") as f:
+                f.write(text)
+        except OSError:
+            pass
+        return True
+    except Exception as e:
+        log.warning("knowledge refresh failed: %s", e)
+        return False
+
+
 def is_admin(update: Update) -> bool:
     return bool(update.effective_user and update.effective_user.id == cfg.admin_id)
 
@@ -366,7 +388,8 @@ async def stats_text(ctx, days: int) -> str:
 async def cmd_reload(update: Update, ctx):
     global KB
     try:
-        KB = load_kb()
+        if not await refresh_kb():
+            KB = load_kb()
         await update.effective_message.reply_text("✅ knowledge.yaml دوباره بارگذاری شد.")
     except Exception as e:
         await update.effective_message.reply_text(f"⚠️ خطا در فایل: {e}")
@@ -426,6 +449,7 @@ async def on_batch_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def job_inbox(ctx: ContextTypes.DEFAULT_TYPE):
+    await refresh_kb()
     try:
         files = await inbox.list_files(cfg.github_repo, cfg.github_token, cfg.github_path)
     except Exception as e:
