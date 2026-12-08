@@ -136,3 +136,13 @@ async def run4():
     assert "سفارش VPN" in card[2] and "۲۵ گیگ" in card[2]
     print("VPN OK")
 asyncio.run(run4())
+
+async def run5():
+    await M.cmd_setcard(upd(100, Msg(text="/setcard")), ctx)
+    await M.admin_message(upd(100, Msg(text="1111-2222-3333-4444\nبه نام تست")), ctx)
+    assert M.db.get("payment_text").startswith("1111")
+    await M.on_user_button(upd(555, data="u:vpnok:10"), ctx)
+    last = [e for e in log if e[0]=="send" and e[1]==555][-1][2]
+    assert "1111-2222" in last and "۱۵۰٬۰۰۰ تومان" in last and "رسید" in last, last
+    print("CARD OK")
+asyncio.run(run5())

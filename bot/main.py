@@ -305,6 +305,11 @@ async def admin_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         new = await llm.chat(prompts.CONTENT_SYSTEM, prompts.rewrite_user(db.post(pid)["text"], m.text))
         db.update_post(pid, text=new)
         return await show_post(ctx, pid, "بازنویسی شد")
+    if kind == "set_card" and m.text:
+        st.clear()
+        db.set("payment_text", m.text.strip())
+        return await send_text(ctx.bot, cfg.admin_id, "✅ اطلاعات پرداخت ذخیره شد. از این به بعد بعد از هر سفارش خودکار برای مشتری فرستاده می‌شه:\n\n"
+                               + html.escape(m.text.strip()))
     if kind == "t_write":
         tid = st["id"]; st.clear()
         return await answer_ticket(ctx, tid, copy_from=m)
@@ -331,6 +336,23 @@ async def admin_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await m.reply_text("این نوع پیام رو نمی‌تونم پست کنم. متن، عکس یا ویدیو بفرست.")
 
 
+async def cmd_setcard(update: Update, ctx):
+    st = admin_state(ctx); st.clear(); st["kind"] = "set_card"
+    cur = db.get("payment_text")
+    await send_text(ctx.bot, cfg.admin_id,
+                    ("اطلاعات فعلی:\n" + html.escape(cur) + "\n\n" if cur else "")
+                    + "💳 شماره کارت و نام صاحب کارت رو در یک پیام بفرست. مثلاً:\n<code>6037-xxxx-xxxx-xxxx\nبه نام ...</code>\n(/cancel برای لغو)")
+
+
+def payment_message(total: str) -> str | None:
+    card = db.get("payment_text")
+    if not card:
+        return None
+    return (f"💳 لطفاً مبلغ <b>{html.escape(total)}</b> رو به این کارت واریز کن:\n\n"
+            f"<code>{html.escape(card)}</code>\n\n"
+            "📸 بعد از واریز، <b>عکس رسید</b> رو همین‌جا بفرست تا سرویست فعال بشه ✅")
+
+
 async def cmd_cancel(update: Update, ctx):
     admin_state(ctx).clear()
     await update.effective_message.reply_text("لغو شد.")
@@ -344,6 +366,8 @@ ADMIN_HELP = """<b>راهنمای مدیریت</b>
 💬 <b>مشتری‌ها:</b> هر پیام مشتری اینجا میاد. با دکمه‌های جواب آماده، یا با <b>ریپلای</b> روی کارت مشتری جواب بده. هیچ جوابی بدون تأیید تو ارسال نمی‌شه.
 
 🎁 <b>فایل هدیه:</b> PDF رو با کپشن <code>#leadmagnet</code> بفرست.
+
+💳 <b>کارت بانکی:</b> با /setcard شماره کارت رو ثبت کن؛ بعد از هر سفارش VPN خودکار برای مشتری فرستاده می‌شه.
 
 /queue صف پست‌ها · /stats آمار · /reload بارگذاری دوباره‌ی knowledge.yaml · /cancel لغو"""
 
@@ -583,9 +607,14 @@ async def on_user_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     elif parts[1] == "vpnok":
         gb = int(parts[2])
         v = vpn_cfg()
-        label = f"🛒 سفارش VPN: {fa(gb)} گیگ · مبلغ {money(gb * v['price_per_gb'])}"
+        total = money(gb * v['price_per_gb'])
+        label = f"🛒 سفارش VPN: {fa(gb)} گیگ · مبلغ {total}"
+        pay = payment_message(total)
+        if pay:
+            label += "\n💳 اطلاعات کارت خودکار برای مشتری فرستاده شد؛ منتظر رسید باش."
         await create_ticket(ctx, u, label, label)
-        await send_text(ctx.bot, u.id, html.escape(v["ordered_text"]))
+        await send_text(ctx.bot, u.id, "✅ سفارشت ثبت شد!")
+        await send_text(ctx.bot, u.id, pay or html.escape(v["ordered_text"]))
 
 
 def vpn_cfg() -> dict:
@@ -705,8 +734,13 @@ async def on_ticket_button(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     parts = q.data.split(":")
     if parts[0] == "q":
         tid, idx = int(parts[1]), int(parts[2])
+        keys = list(KB.get("quick_replies", {}).keys())
         qr = list(KB.get("quick_replies", {}).values())
         if idx < len(qr):
+            if keys[idx] == "نحوه پرداخت" and db.get("payment_text"):
+                t = db.ticket(tid)
+                await answer_ticket(ctx, tid, text=strip_tags(payment_message("سفارشت").replace("مبلغ سفارشت", "مبلغ سفارشت")))
+                return
             await answer_ticket(ctx, tid, text=qr[idx].strip())
         return
     action, tid = parts[1], int(parts[2])
@@ -761,6 +795,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("help", cmd_help, filters=admin))
     app.add_handler(CommandHandler("cancel", cmd_cancel, filters=admin))
+    app.add_handler(CommandHandler("setcard", cmd_setcard, filters=admin))
     app.add_handler(CommandHandler("queue", cmd_queue, filters=admin))
     app.add_handler(CommandHandler("stats", cmd_stats, filters=admin))
     app.add_handler(CommandHandler("reload", cmd_reload, filters=admin))
